@@ -7,6 +7,13 @@ from .twilio_handler import Twilio, IncomingCall, TwilioCallDetails
 
 @frappe.whitelist()
 def get_twilio_phone_numbers():
+	user = frappe.session.user
+	if "System Manager" not in frappe.get_roles(user):
+		# Only voice-settings managers may see the whole Twilio account; everyone
+		# else gets at most the number already assigned to them.
+		own_number = frappe.db.get_value('Voice Call Settings', user, 'twilio_number')
+		return [own_number] if own_number else []
+
 	twilio = Twilio.connect()
 	return (twilio and twilio.get_phone_numbers()) or []
 
