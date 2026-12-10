@@ -81,7 +81,11 @@ def update_call_log(call_sid, status=None):
 	"""Update call log status.
 	"""
 	twilio = Twilio.connect()
-	if not (twilio and frappe.db.exists("Call Log", call_sid)): return
+	if not twilio: return
+	_update_call_log(twilio, call_sid, status=status)
+
+def _update_call_log(twilio, call_sid, status=None, recording_url=None):
+	if not (call_sid and frappe.db.exists("Call Log", call_sid)): return
 
 	call_details = twilio.get_call_info(call_sid)
 	call_log = frappe.get_doc("Call Log", call_sid)
@@ -89,17 +93,30 @@ def update_call_log(call_sid, status=None):
 	call_log.duration = call_details.duration
 	call_log.flags.ignore_permissions = True
 	call_log.save()
+	if recording_url:
+		frappe.db.set_value("Call Log", call_sid, "recording_url", recording_url)
 	frappe.db.commit()
 
 @frappe.whitelist(allow_guest=True)
 def update_recording_info(**kwargs):
+	"""Recording status callback from Twilio. Request kwargs are ignored in favour of the signed POST body.
+	"""
+	twilio = Twilio.connect()
+	if not twilio:
+		return
+
+	args = twilio.get_validated_webhook_params(twilio.get_recording_status_callback_url())
+	if not args:
+		frappe.throw(_("Invalid Twilio signature"), frappe.PermissionError)
+
+	recording_url = args.RecordingUrl
+	if not twilio.is_account_recording_url(recording_url):
+		frappe.throw(_("Invalid Twilio recording URL"), frappe.PermissionError)
+
 	try:
-		args = frappe._dict(kwargs)
-		recording_url = args.RecordingUrl
-		call_sid = args.CallSid
-		update_call_log(call_sid)
-		frappe.db.set_value("Call Log", call_sid, "recording_url", recording_url)
-	except:
+		_update_call_log(twilio, args.CallSid, recording_url=recording_url)
+	except Exception:
+		frappe.db.rollback()
 		frappe.log_error(title=_("Failed to capture Twilio recording"))
 
 @frappe.whitelist()
