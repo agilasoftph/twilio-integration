@@ -102,13 +102,12 @@ var onload_script = function() {
 		}
 	}
 
-	function update_call_log(conn, status="Completed") {
+	function update_call_log(conn) {
 		if (!conn.parameters.CallSid) return
 		frappe.call({
 			"method": "twilio_integration.twilio_integration.api.update_call_log",
 			"args": {
-				"call_sid": conn.parameters.CallSid,
-				"status": status
+				"call_sid": conn.parameters.CallSid
 			}
 		})
 	}

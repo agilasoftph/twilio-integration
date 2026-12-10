@@ -65,7 +65,6 @@ def twilio_incoming_call_handler(**kwargs):
 	resp = IncomingCall(args.From, args.To).process()
 	return Response(resp.to_xml(), mimetype='text/xml')
 
-@frappe.whitelist()
 def create_call_log(call_details: TwilioCallDetails):
 	call_log = frappe.get_doc({**call_details.to_dict(),
 		'doctype': 'Call Log',
@@ -76,17 +75,37 @@ def create_call_log(call_details: TwilioCallDetails):
 	call_log.save()
 	frappe.db.commit()
 
+def _apply_twilio_call_state(twilio, call_log):
+	"""Copy status and duration from Twilio's record of the call; never from the request.
+	"""
+	call_details = twilio.get_call_info(call_log.name)
+	call_log.status = TwilioCallDetails.get_call_status(call_details.status)
+	call_log.duration = call_details.duration
+
 @frappe.whitelist()
-def update_call_log(call_sid, status=None):
-	"""Update call log status.
+def update_call_log(call_sid):
+	"""Sync call log status from Twilio. Requires write permission on the call log.
+	"""
+	if not frappe.db.exists("Call Log", call_sid): return
+
+	call_log = frappe.get_doc("Call Log", call_sid)
+	call_log.check_permission("write")
+
+	twilio = Twilio.connect()
+	if not twilio: return
+
+	_apply_twilio_call_state(twilio, call_log)
+	call_log.save()
+	frappe.db.commit()
+
+def sync_call_log_from_twilio(call_sid):
+	"""Server-side sync used by Twilio webhooks. Not whitelisted.
 	"""
 	twilio = Twilio.connect()
 	if not (twilio and frappe.db.exists("Call Log", call_sid)): return
 
-	call_details = twilio.get_call_info(call_sid)
 	call_log = frappe.get_doc("Call Log", call_sid)
-	call_log.status = status or TwilioCallDetails.get_call_status(call_details.status)
-	call_log.duration = call_details.duration
+	_apply_twilio_call_state(twilio, call_log)
 	call_log.flags.ignore_permissions = True
 	call_log.save()
 	frappe.db.commit()
@@ -97,7 +116,7 @@ def update_recording_info(**kwargs):
 		args = frappe._dict(kwargs)
 		recording_url = args.RecordingUrl
 		call_sid = args.CallSid
-		update_call_log(call_sid)
+		sync_call_log_from_twilio(call_sid)
 		frappe.db.set_value("Call Log", call_sid, "recording_url", recording_url)
 	except:
 		frappe.log_error(title=_("Failed to capture Twilio recording"))
