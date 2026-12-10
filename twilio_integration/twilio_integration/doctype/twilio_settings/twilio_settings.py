@@ -6,7 +6,7 @@ from __future__ import unicode_literals
 import frappe
 from frappe.model.document import Document
 from frappe import _
-from frappe.utils.password import get_decrypted_password
+from frappe.utils.password import get_decrypted_password, set_encrypted_password
 
 from six import string_types
 import re
@@ -48,8 +48,10 @@ class TwilioSettings(Document):
 		if self.api_key and self.api_secret:
 			return
 		new_key = self.create_api_key(twilio)
+		set_encrypted_password(self.doctype, self.name, new_key.secret, 'api_secret')
 		self.api_key = new_key.sid
-		self.api_secret = new_key.secret
+		# Only the mask goes into tabSingles, as the framework does for Password fields.
+		self.api_secret = '*' * len(new_key.secret)
 		frappe.db.set_value('Twilio Settings', 'Twilio Settings', {
 			'api_key': self.api_key,
 			'api_secret': self.api_secret
