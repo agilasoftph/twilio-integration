@@ -109,7 +109,9 @@ def get_contact_details(phone):
 	contact = get_contact_with_phone_number(phone.strip())
 	if not contact: return
 	contact_doc = frappe.get_doc('Contact', contact)
-	return contact_doc and {
+	# Unknown and unreadable numbers both return None so callers cannot probe which numbers exist.
+	if not contact_doc.has_permission('read'): return
+	return {
 		'first_name': contact_doc.first_name.title(),
 		'email_id': contact_doc.email_id,
 		'phone_number': contact_doc.phone
