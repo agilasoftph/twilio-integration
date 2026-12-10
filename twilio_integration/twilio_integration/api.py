@@ -31,6 +31,16 @@ def generate_access_token():
 		'token': token.decode('utf-8')
 	}
 
+def get_verified_twilio():
+	"""Connect to Twilio for a webhook request, refusing requests that Twilio did not sign.
+	"""
+	twilio = Twilio.connect()
+	if not twilio:
+		return
+	if not twilio.validate_request(frappe.request):
+		frappe.throw(_("Invalid Twilio request signature"), frappe.AuthenticationError)
+	return twilio
+
 @frappe.whitelist(allow_guest=True)
 def voice(**kwargs):
 	"""This is a webhook called by twilio to get instructions when the voice call request comes to twilio server.
@@ -41,14 +51,14 @@ def voice(**kwargs):
 		return frappe.db.get_value('Voice Call Settings', user, 'twilio_number')
 
 	args = frappe._dict(kwargs)
-	twilio = Twilio.connect()
+	twilio = get_verified_twilio()
 	if not twilio:
 		return
 
-	assert args.AccountSid == twilio.account_sid
-	assert args.ApplicationSid == twilio.application_sid
+	if args.AccountSid != twilio.account_sid or args.ApplicationSid != twilio.application_sid:
+		frappe.throw(_("Twilio request is not for this application"), frappe.AuthenticationError)
 
-	# Generate TwiML instructions to make a call
+	# Caller is set by Twilio from the client's access token, so it is only trusted after the signature check.
 	from_number = _get_caller_number(args.Caller)
 	resp = twilio.generate_twilio_dial_response(from_number, args.To)
 
@@ -59,6 +69,9 @@ def voice(**kwargs):
 @frappe.whitelist(allow_guest=True)
 def twilio_incoming_call_handler(**kwargs):
 	args = frappe._dict(kwargs)
+	if not get_verified_twilio():
+		return
+
 	call_details = TwilioCallDetails(args)
 	create_call_log(call_details)
 
@@ -93,6 +106,9 @@ def update_call_log(call_sid, status=None):
 
 @frappe.whitelist(allow_guest=True)
 def update_recording_info(**kwargs):
+	if not get_verified_twilio():
+		return
+
 	try:
 		args = frappe._dict(kwargs)
 		recording_url = args.RecordingUrl

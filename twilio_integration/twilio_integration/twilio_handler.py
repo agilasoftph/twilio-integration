@@ -3,6 +3,7 @@ import json
 from twilio.rest import Client as TwilioClient
 from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
+from twilio.request_validator import RequestValidator
 from twilio.twiml.voice_response import VoiceResponse, Dial
 
 import frappe
@@ -31,6 +32,25 @@ class Twilio:
 		if not (settings and settings.enabled):
 			return
 		return Twilio(settings=settings)
+
+	def validate_request(self, request):
+		"""Check that the webhook request carries a valid Twilio signature.
+
+		Twilio signs the URL it requested plus the POST parameters with the account's auth token.
+		The URL is rebuilt from the site's public URL because the request may reach Frappe
+		through a proxy with a different scheme or host.
+		"""
+		signature = request.headers.get('X-Twilio-Signature')
+		if not signature:
+			return False
+
+		url = get_public_url(request.path)
+		if request.query_string:
+			url += '?' + request.query_string.decode('utf-8')
+		params = request.form.to_dict() if request.method == 'POST' else {}
+
+		validator = RequestValidator(self.settings.get_password("auth_token"))
+		return validator.validate(url, params, signature)
 
 	def get_phone_numbers(self):
 		"""Get account's twilio phone numbers.
