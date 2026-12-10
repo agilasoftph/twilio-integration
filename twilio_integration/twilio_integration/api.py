@@ -1,9 +1,56 @@
+from urllib.parse import urlparse
+
+from twilio.request_validator import RequestValidator
 from werkzeug.wrappers import Response
 
 import frappe
 from frappe import _
 from frappe.contacts.doctype.contact.contact import get_contact_with_phone_number
 from .twilio_handler import Twilio, IncomingCall, TwilioCallDetails
+from .utils import get_public_url
+
+
+def _to_dict(values):
+	if not values:
+		return {}
+	if hasattr(values, 'to_dict'):
+		return values.to_dict()
+	return dict(values)
+
+def validate_twilio_request():
+	"""Reject the request unless it carries a valid X-Twilio-Signature.
+
+	Returns the signed request parameters. Webhook handlers must act on these
+	rather than on `frappe.form_dict`, which can also hold unsigned values
+	(for example a JSON body).
+	"""
+	request = frappe.request
+	signature = frappe.get_request_header('X-Twilio-Signature')
+	params = _to_dict(request.form) if request else {}
+
+	auth_token = None
+	try:
+		auth_token = frappe.get_doc('Twilio Settings').get_password('auth_token')
+	except Exception:
+		pass
+
+	is_valid = False
+	if request and signature and auth_token:
+		validator = RequestValidator(auth_token)
+		parsed = urlparse(request.url)
+		path = parsed.path + ('?' + parsed.query if parsed.query else '')
+		for url in {request.url, get_public_url(path)}:
+			try:
+				if validator.validate(url, params, signature):
+					is_valid = True
+					break
+			except Exception:
+				pass
+
+	if not is_valid:
+		frappe.throw(_('Invalid Twilio signature'), frappe.AuthenticationError)
+
+	return frappe._dict({**_to_dict(request.args), **params})
 
 @frappe.whitelist()
 def get_twilio_phone_numbers():
@@ -40,7 +87,7 @@ def voice(**kwargs):
 		user = Twilio.emailid_from_identity(identity)
 		return frappe.db.get_value('Voice Call Settings', user, 'twilio_number')
 
-	args = frappe._dict(kwargs)
+	args = validate_twilio_request()
 	twilio = Twilio.connect()
 	if not twilio:
 		return
@@ -58,7 +105,7 @@ def voice(**kwargs):
 
 @frappe.whitelist(allow_guest=True)
 def twilio_incoming_call_handler(**kwargs):
-	args = frappe._dict(kwargs)
+	args = validate_twilio_request()
 	call_details = TwilioCallDetails(args)
 	create_call_log(call_details)
 
@@ -93,8 +140,8 @@ def update_call_log(call_sid, status=None):
 
 @frappe.whitelist(allow_guest=True)
 def update_recording_info(**kwargs):
+	args = validate_twilio_request()
 	try:
-		args = frappe._dict(kwargs)
 		recording_url = args.RecordingUrl
 		call_sid = args.CallSid
 		update_call_log(call_sid)
