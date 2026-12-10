@@ -1,6 +1,7 @@
 import re
 import json
 from twilio.rest import Client as TwilioClient
+from twilio.request_validator import RequestValidator
 from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
 from twilio.twiml.voice_response import VoiceResponse, Dial
@@ -89,6 +90,30 @@ class Twilio:
 
 	def get_call_info(self, call_sid):
 		return self.twilio_client.calls(call_sid).fetch()
+
+	def get_validated_webhook_params(self, callback_url):
+		"""Return the POST params of the current request if Twilio signed them for `callback_url`.
+
+		The signature covers the URL and every POST param, so callers must read values
+		only from the returned dict, never from the request or form_dict again.
+		"""
+		request = frappe.local.request
+		signature = frappe.get_request_header('X-Twilio-Signature')
+		if not (request and signature):
+			return
+
+		params = request.form.to_dict(flat=True)
+		validator = RequestValidator(self.settings.get_password('auth_token'))
+		if validator.validate(callback_url, params, signature):
+			return frappe._dict(params)
+
+	def is_account_recording_url(self, url):
+		"""Check that `url` is a recording resource of this Twilio account on Twilio's API host.
+		"""
+		if not isinstance(url, str):
+			return False
+		pattern = r'https://api\.twilio\.com/\d{4}-\d{2}-\d{2}/Accounts/%s/Recordings/RE[0-9a-zA-Z]+(\.(mp3|wav))?' % re.escape(self.account_sid)
+		return bool(re.fullmatch(pattern, url))
 
 	def generate_twilio_client_response(self, client, ring_tone='at'):
 		"""Generates voice call instructions to forward the call to agents computer.
