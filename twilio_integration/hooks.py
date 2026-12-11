@@ -84,21 +84,20 @@ doctype_js = {
 # 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
 # }
 #
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+has_permission = {
+	"Voice Call Settings": "twilio_integration.twilio_integration.voice_call_settings.has_permission",
+}
 
 # Document Events
 # ---------------
 # Hook on document methods and events
 
-# doc_events = {
-# 	"*": {
-# 		"on_update": "method",
-# 		"on_cancel": "method",
-# 		"on_trash": "method"
-#	}
-# }
+doc_events = {
+	"Voice Call Settings": {
+		"validate": "twilio_integration.twilio_integration.voice_call_settings.validate",
+		"on_trash": "twilio_integration.twilio_integration.voice_call_settings.on_trash",
+	}
+}
 
 # Scheduled Tasks
 # ---------------
