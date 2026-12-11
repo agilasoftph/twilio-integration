@@ -81,6 +81,7 @@ class Twilio:
 			caller_id=from_number,
 			record=self.settings.record_calls,
 			recording_status_callback=self.get_recording_status_callback_url(),
+			recording_status_callback_method='POST',
 			recording_status_callback_event='completed'
 		)
 		dial.number(to_number)
@@ -98,6 +99,7 @@ class Twilio:
 			ring_tone=ring_tone,
 			record=self.settings.record_calls,
 			recording_status_callback=self.get_recording_status_callback_url(),
+			recording_status_callback_method='POST',
 			recording_status_callback_event='completed'
 		)
 		dial.client(client)
