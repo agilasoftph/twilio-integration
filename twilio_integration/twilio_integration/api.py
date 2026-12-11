@@ -65,7 +65,6 @@ def twilio_incoming_call_handler(**kwargs):
 	resp = IncomingCall(args.From, args.To).process()
 	return Response(resp.to_xml(), mimetype='text/xml')
 
-@frappe.whitelist()
 def create_call_log(call_details: TwilioCallDetails):
 	call_log = frappe.get_doc({**call_details.to_dict(),
 		'doctype': 'Call Log',
@@ -76,28 +75,35 @@ def create_call_log(call_details: TwilioCallDetails):
 	call_log.save()
 	frappe.db.commit()
 
-@frappe.whitelist()
+@frappe.whitelist(methods=['POST'])
 def update_call_log(call_sid, status=None):
 	"""Update call log status.
 	"""
-	twilio = Twilio.connect()
-	if not (twilio and frappe.db.exists("Call Log", call_sid)): return
+	if not frappe.db.exists("Call Log", call_sid): return
 
-	call_details = twilio.get_call_info(call_sid)
 	call_log = frappe.get_doc("Call Log", call_sid)
+	call_log.check_permission("write")
+	_refresh_call_log(call_log, status)
+
+def _refresh_call_log(call_log, status=None):
+	twilio = Twilio.connect()
+	if not twilio: return
+
+	call_details = twilio.get_call_info(call_log.name)
 	call_log.status = status or TwilioCallDetails.get_call_status(call_details.status)
 	call_log.duration = call_details.duration
 	call_log.flags.ignore_permissions = True
 	call_log.save()
 	frappe.db.commit()
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=['POST'])
 def update_recording_info(**kwargs):
 	try:
 		args = frappe._dict(kwargs)
 		recording_url = args.RecordingUrl
 		call_sid = args.CallSid
-		update_call_log(call_sid)
+		if frappe.db.exists("Call Log", call_sid):
+			_refresh_call_log(frappe.get_doc("Call Log", call_sid))
 		frappe.db.set_value("Call Log", call_sid, "recording_url", recording_url)
 	except:
 		frappe.log_error(title=_("Failed to capture Twilio recording"))
