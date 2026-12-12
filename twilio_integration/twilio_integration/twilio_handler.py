@@ -3,11 +3,21 @@ import json
 from twilio.rest import Client as TwilioClient
 from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
+from twilio.request_validator import RequestValidator
 from twilio.twiml.voice_response import VoiceResponse, Dial
 
 import frappe
 from frappe import _
 from .utils import get_public_url, merge_dicts
+
+CALL_SID_PATTERN = re.compile(r"\ACA[0-9a-fA-F]{32}\Z")
+RECORDING_URL_PATTERN = re.compile(
+	r"\Ahttps://api\.twilio\.com/2010-04-01/Accounts/(?P<account_sid>AC[0-9a-fA-F]{32})"
+	r"/Recordings/RE[0-9a-zA-Z]+\Z"
+)
+
+def is_call_sid(value):
+	return isinstance(value, str) and bool(CALL_SID_PATTERN.match(value))
 
 class Twilio:
 	"""Twilio connector over TwilioClient.
@@ -89,6 +99,29 @@ class Twilio:
 
 	def get_call_info(self, call_sid):
 		return self.twilio_client.calls(call_sid).fetch()
+
+	def validate_request(self, url: str, params: dict, signature: str):
+		"""Check the `X-Twilio-Signature` of a webhook request against the account auth token.
+		"""
+		if not (url and signature and isinstance(signature, str)):
+			return False
+		if not all(isinstance(k, str) and isinstance(v, str) for k, v in (params or {}).items()):
+			return False
+
+		validator = RequestValidator(self.settings.get_password("auth_token"))
+		candidates = [url]
+		# TLS is usually terminated by a reverse proxy, while Twilio signs the https URL it called.
+		if url.startswith("http://"):
+			candidates.append("https://" + url[len("http://"):])
+		return any(validator.validate(candidate, params, signature) for candidate in candidates)
+
+	def is_recording_url(self, url):
+		"""Allow only https recording links on Twilio's API host for this account.
+		"""
+		if not isinstance(url, str):
+			return False
+		match = RECORDING_URL_PATTERN.match(url)
+		return bool(match and match.group("account_sid") == self.account_sid)
 
 	def generate_twilio_client_response(self, client, ring_tone='at'):
 		"""Generates voice call instructions to forward the call to agents computer.
