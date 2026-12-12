@@ -3,7 +3,7 @@ from werkzeug.wrappers import Response
 import frappe
 from frappe import _
 from frappe.contacts.doctype.contact.contact import get_contact_with_phone_number
-from .twilio_handler import Twilio, IncomingCall, TwilioCallDetails
+from .twilio_handler import Twilio, IncomingCall, TwilioCallDetails, is_call_sid
 
 @frappe.whitelist()
 def get_twilio_phone_numbers():
@@ -80,6 +80,7 @@ def create_call_log(call_details: TwilioCallDetails):
 def update_call_log(call_sid, status=None):
 	"""Update call log status.
 	"""
+	if not is_call_sid(call_sid): return
 	twilio = Twilio.connect()
 	if not (twilio and frappe.db.exists("Call Log", call_sid)): return
 
@@ -91,15 +92,36 @@ def update_call_log(call_sid, status=None):
 	call_log.save()
 	frappe.db.commit()
 
+def get_twilio_request_params(kwargs):
+	"""POST parameters as Twilio sent and signed them, before any guest sanitizing.
+	"""
+	form = getattr(frappe.request, "form", None)
+	if form:
+		return form.to_dict()
+	return {k: v for k, v in kwargs.items() if k != "cmd"}
+
 @frappe.whitelist(allow_guest=True)
 def update_recording_info(**kwargs):
 	try:
-		args = frappe._dict(kwargs)
-		recording_url = args.RecordingUrl
-		call_sid = args.CallSid
+		twilio = Twilio.connect()
+		if not twilio:
+			return
+
+		params = get_twilio_request_params(kwargs)
+		signature = frappe.get_request_header("X-Twilio-Signature")
+		if not twilio.validate_request(frappe.request.url, params, signature):
+			return
+
+		call_sid = params.get("CallSid")
+		recording_url = params.get("RecordingUrl")
+		if not (is_call_sid(call_sid) and twilio.is_recording_url(recording_url)):
+			return
+		if not frappe.db.exists("Call Log", call_sid):
+			return
+
 		update_call_log(call_sid)
 		frappe.db.set_value("Call Log", call_sid, "recording_url", recording_url)
-	except:
+	except Exception:
 		frappe.log_error(title=_("Failed to capture Twilio recording"))
 
 @frappe.whitelist()
