@@ -47,6 +47,7 @@ var onload_script = function() {
 					popup.hide_hangup_button();
 					popup.hide_dial_icon();
 					popup.hide_dialpad();
+					popup.unbind_dialpad_keys();
 					// Make sure that dialog is closed when incoming call is disconnected.
 					if (conn.direction == 'INCOMING'){
 						popup.close();
@@ -69,13 +70,6 @@ var onload_script = function() {
 					}
 					popup.setup_dial_icon();
 					popup.setup_dialpad(conn);
-					document.onkeydown = (e) => {
-						let key = e.key;
-						if (conn.status() == 'open' && ["0","1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#", "w"].includes(key)) {
-							conn.sendDigits(key);
-							popup.update_dialpad_input(key);
-						}
-					};
 				});
 
 				device.on("incoming", function (conn) {
@@ -127,6 +121,8 @@ var onload_script = function() {
 		});
 	}
 }
+
+const DTMF_KEYS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "#", "w"];
 
 function get_status_indicator(status) {
 	const indicator_map = {
@@ -210,6 +206,35 @@ class TwilioCallPopup {
 				[ '*', 0, '#' ]
 			]
 		})
+		this.bind_dialpad_keys(conn);
+	}
+
+	// Keys are only forwarded to the caller while the agent is typing in the
+	// visible dialpad; anything typed elsewhere in the desk must stay local.
+	bind_dialpad_keys(conn) {
+		let me = this;
+		let dialpad_input = this.dialog.$wrapper.find('.dialpad-input');
+		dialpad_input.off('keydown.twilio_dtmf').on('keydown.twilio_dtmf', function (e) {
+			let key = e.key;
+			if (!DTMF_KEYS.includes(key)) return;
+			if (e.target !== this || this.ownerDocument.activeElement !== this) return;
+			if (!me.is_dialpad_visible() || conn.status() != 'open') return;
+			e.preventDefault();
+			conn.sendDigits(key);
+			me.update_dialpad_input(key);
+		});
+	}
+
+	unbind_dialpad_keys() {
+		this.dialog.$wrapper.find('.dialpad-input').off('keydown.twilio_dtmf');
+	}
+
+	is_dialpad_visible() {
+		let dialpad_section = this.dialog.$wrapper.find('.dialpad-section');
+		return dialpad_section.length > 0
+			&& !dialpad_section.hasClass('hide')
+			&& !this.dialog.is_minimized
+			&& !this.dialog.$wrapper.hasClass('modal-minimize');
 	}
 
 	update_dialpad_input(key) {
