@@ -1,0 +1,3 @@
+Copied verbatim from frappe commit 4246f8f3d8f3c901cb45ca4003028d7010c4622a (version-13, 2021-03-11).
+database.py is frappe/database/database.py
+html_utils.py is frappe/utils/html_utils.py
