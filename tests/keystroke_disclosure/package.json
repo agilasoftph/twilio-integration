@@ -1,0 +1,13 @@
+{
+  "name": "twilio-call-keystroke-disclosure-tests",
+  "private": true,
+  "description": "Failing tests for page-wide DTMF capture while a browser call is connected.",
+  "scripts": {
+    "test": "node call_popup_keystroke_disclosure.test.js"
+  },
+  "dependencies": {
+    "jquery": "3.7.1",
+    "jsdom": "24.1.3",
+    "twilio-client": "1.13.0"
+  }
+}
